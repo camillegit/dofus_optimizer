@@ -84,6 +84,16 @@
         <label class="check"><input type="checkbox" name="no_pet"><span>Sans familier</span></label>
       </div>
 
+      <fieldset class="field">
+        <legend>Arme</legend>
+        <label class="check"><input type="checkbox" name="coups_arme" checked><span>Coups d'arme</span></label>
+        <small class="note">Décoché : l'arme n'est choisie que pour ses stats.</small>
+        <label class="field"><span>Arme imposée</span>
+          <input type="text" name="arme" list="armes" placeholder="Choisie par la forge" spellcheck="false">
+        </label>
+        <datalist id="armes"></datalist>
+      </fieldset>
+
       <button type="submit" class="forge-button" id="forge">Forger le build</button>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </form>
@@ -132,7 +142,7 @@
         </div>
 
         <div class="spellbar-wrap">
-          <h3 class="ornate small light">Sorts — dégâts par lancer</h3>
+          <h3 class="ornate small light">Sorts et arme — dégâts par lancer</h3>
           <ol id="spellbar" class="spellbar"></ol>
         </div>
         </div>

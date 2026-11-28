@@ -195,6 +195,16 @@ input[type="number"] {
   font: 600 15px "Alegreya Sans", sans-serif;
   box-shadow: inset 0 1px 3px rgba(80, 50, 10, .25);
 }
+input[type="text"] {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #8f7246;
+  border-radius: 4px;
+  background: #f8f0dc;
+  color: var(--ink);
+  font: 600 15px "Alegreya Sans", sans-serif;
+  box-shadow: inset 0 1px 3px rgba(80, 50, 10, .25);
+}
 input[type="range"] { width: 100%; accent-color: var(--amber-deep); }
 input:focus-visible { outline: 2px solid var(--amber-deep); outline-offset: 1px; }
 
@@ -505,6 +515,9 @@ input:focus-visible { outline: 2px solid var(--amber-deep); outline-offset: 1px;
 .spell .icon img { width: 100%; height: 100%; border-radius: 7px; display: block; }
 .spell.unused .icon img { filter: grayscale(.85) brightness(.6); }
 .spell.used .icon { box-shadow: 0 0 0 2px var(--amber), 0 0 12px rgba(240, 164, 58, .55); }
+.spell.weapon .icon { border-radius: 50%; background: #2b2013; }
+.spell.weapon .icon img { border-radius: 50%; }
+.spell.weapon .name::before { content: "Arme · "; color: #e0b56a; }
 .spell .pa {
   position: absolute;
   right: -7px; bottom: -7px;

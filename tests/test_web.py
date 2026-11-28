@@ -41,3 +41,24 @@ def test_build_endpoint_rejects_bad_payload(server):
     with pytest.raises(urllib.error.HTTPError) as error:
         urllib.request.urlopen(request)
     assert error.value.code == 400
+
+
+def test_build_request_weapon_fields():
+    request = build_request({'classe': '9', 'coups_arme': False, 'arme': 'Arc Volkorne'})
+    assert request.coups_arme is False and request.arme == 'Arc Volkorne'
+    assert build_request({'classe': '9'}).coups_arme is True
+    with pytest.raises(ValueError):
+        build_request({'classe': '9', 'coups_arme': 'false'})
+
+
+def test_weapons_endpoint(server):
+    weapons = json.loads(urllib.request.urlopen(server + '/api/armes').read())
+    assert len(weapons) > 500 and 'Marteau Phossile' in {w['nom'] for w in weapons}
+
+
+def test_build_endpoint_unknown_weapon(server):
+    body = json.dumps({'classe': '9', 'elements': ['terre'], 'arme': 'Arc Imaginaire'}).encode()
+    request = urllib.request.Request(server + '/api/build', data=body, method='POST')
+    with pytest.raises(urllib.error.HTTPError) as error:
+        urllib.request.urlopen(request)
+    assert error.value.code == 400 and 'Arme inconnue' in json.loads(error.value.read())['erreur']

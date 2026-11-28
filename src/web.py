@@ -8,14 +8,16 @@ from pathlib import Path
 
 from . import classes
 from .build import PROFILES, TARGETS, BuildRequest, build
+from .config import WEAPON_TYPES
 from .damage import ELEMENTS
+from .optimizer import load_data
 
 WEB_DIR = Path(__file__).resolve().parent.parent / 'web'
 
 REQUEST_FIELDS = {
     'classe': str, 'niveau': int, 'pa': int, 'pm': int, 'elements': list, 'exos': list, 'max_exos': int,
     'parchemins': int, 'points': bool, 'profil': str, 'cible': str, 'top': int, 'diversite': int,
-    'no_dofus': bool, 'no_pet': bool,
+    'no_dofus': bool, 'no_pet': bool, 'coups_arme': bool, 'arme': str,
 }
 
 
@@ -27,12 +29,23 @@ def classes_payload():
     ]
 
 
+def weapons_payload():
+    """Weapons with damage lines, for the forced weapon field."""
+    items = load_data()[0]
+    weapons = items[items['type'].isin(WEAPON_TYPES) & (items['arme_lignes'] != '[]')]
+    weapons = weapons.drop_duplicates('id').sort_values(['niveau', 'nom'])
+    return [{'id': int(i), 'nom': n, 'niveau': int(lv)} for i, n, lv in zip(weapons['id'], weapons['nom'], weapons['niveau'])]
+
+
 def build_request(payload):
     values = {}
     for name, kind in REQUEST_FIELDS.items():
         if payload.get(name) in (None, ''):
             continue
-        values[name] = kind(payload[name]) if kind is not list else list(payload[name])
+        value = payload[name]
+        if kind is bool and not isinstance(value, bool):
+            raise ValueError(f"{name} doit valoir true ou false")
+        values[name] = kind(value) if kind is not list else list(value)
     if values.get('profil', 'degats') not in PROFILES or values.get('cible', 'aucune') not in TARGETS:
         raise ValueError("profil ou cible inconnu")
     if any(e not in ELEMENTS and e != 'multi' for e in values.get('elements', [])):
@@ -53,6 +66,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/api/classes':
             return self.send_json(200, classes_payload())
+        if self.path == '/api/armes':
+            return self.send_json(200, weapons_payload())
         path = 'index.html' if self.path in ('/', '') else self.path.lstrip('/').split('?')[0]
         target = (WEB_DIR / path).resolve()
         if WEB_DIR not in target.parents or not target.is_file():

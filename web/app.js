@@ -91,6 +91,8 @@ function readForm() {
     top: Number(data.get('top')),
     no_dofus: data.has('no_dofus'),
     no_pet: data.has('no_pet'),
+    coups_arme: data.has('coups_arme'),
+    arme: (data.get('arme') || '').trim() || null,
   };
 }
 
@@ -209,6 +211,9 @@ function renderSheet(build) {
   }
   extras.push(el('p', {}, el('strong', {}, 'Conditions : '),
     build.conditions_ok ? 'respectées' : 'NON respectées', ` · ${build.bonus_panoplie_actifs} bonus de panoplie`));
+  if (build.degats_arme) {
+    extras.push(el('p', {}, el('strong', {}, 'Arme : '), `${fmt(build.degats_arme)} dégâts par tour`));
+  }
   const targets = Object.entries(build.degats_par_cible);
   if (targets.length > 1) {
     extras.push(el('p', {}, el('strong', {}, 'Par cible : '), targets.map(([k, v]) => `${k} ${fmt(v)}`).join(' · ')));
@@ -218,7 +223,8 @@ function renderSheet(build) {
 
 function renderSpells(build) {
   $('#spellbar').replaceChildren(...build.sorts.map((s) => {
-    const node = el('li', { class: `spell ${s.lancers ? 'used' : 'unused'}`, tabindex: '0', 'aria-label': `${s.nom}, ${fmt(s.esperance)} dégâts en moyenne` },
+    const node = el('li', { class: `spell ${s.lancers ? 'used' : 'unused'}${s.arme ? ' weapon' : ''}`, tabindex: '0',
+      'aria-label': `${s.arme ? 'Arme ' : ''}${s.nom}, ${fmt(s.esperance)} dégâts en moyenne` },
       el('div', { class: 'icon' },
         el('img', { src: s.img, alt: '', loading: 'lazy' }),
         el('span', { class: 'pa' }, String(s.pa)),
@@ -244,7 +250,7 @@ function itemTooltip(item) {
 function spellTooltip(s) {
   return [
     el('h4', {}, s.nom),
-    el('div', { class: 'sub' }, `${s.pa} PA · ${s.elements.map((e) => ELEMENT_NAMES[e]).join(', ')}`),
+    el('div', { class: 'sub' }, `${s.arme ? 'Arme · ' : ''}${s.pa} PA · ${s.elements.map((e) => ELEMENT_NAMES[e]).join(', ')}`),
     el('div', { class: 'line' }, 'Normal', el('b', {}, `${fmt(s.normal[0])} – ${fmt(s.normal[1])}`)),
     el('div', { class: 'line crit' }, `Critique (${s.chance_critique} %)`, el('b', {}, `${fmt(s.critique[0])} – ${fmt(s.critique[1])}`)),
     el('div', { class: 'line' }, 'Espérance par lancer', el('b', {}, fmt(s.esperance))),
@@ -269,11 +275,17 @@ function bindTooltip(node, content) {
   node.onmouseleave = node.onblur = hide;
 }
 
+async function loadWeapons() {
+  const weapons = await (await fetch('/api/armes')).json();
+  $('#armes').replaceChildren(...weapons.map((w) => el('option', { value: w.nom }, `niveau ${w.niveau}`)));
+}
+
 /* ---------- Init ---------- */
 document.querySelectorAll('.slot').forEach((slot) => { slot.dataset.label = SLOT_LABELS[slot.dataset.slot]; });
 document.querySelectorAll('.rune span').forEach((span) => { span.dataset.label = span.textContent; });
 $('#niveau').addEventListener('input', (e) => { $('#niveau-out').textContent = e.target.value; });
 $('#settings').addEventListener('submit', forge);
+loadWeapons().catch(() => { /* field still accepts a typed name */ });
 loadClasses().catch(() => {
   $('#status').className = 'status error';
   $('#status').textContent = 'Impossible de charger les classes (serveur lancé ?)';
