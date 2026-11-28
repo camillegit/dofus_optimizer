@@ -167,3 +167,26 @@ def test_weapon_left_out_without_enough_pa():
     s = spell(pa=3, max_casts=2, crit=0, lines=[Line('terre', 100, 100, 100, 100)])
     best = optimize_damage(weapon_model(arme_pa=5), [s], 7)
     assert best.rotation == {1: 2}                     # 3 + 3 PA, no 5 PA left for the weapon
+
+
+def test_search_chooses_weapon_for_its_hit():
+    arme = {k: v for k, v in weapon_row().items() if k.startswith('arme_')}
+    items = make_items([
+        {'id': 500, 'type': 7, FORCE: 0, **arme, 'arme_lignes': '[["terre", 200, 200]]'},   # hits hard, no stats
+        {'id': 501, 'type': 7, FORCE: 50, **arme, 'arme_lignes': '[["terre", 1, 1]]'},      # stats, weak hit
+        {'id': 1, 'type': 16, FORCE: 100},
+    ])
+    model = build_model(items, make_panos([{'id': 0}]), Options(pa=0, pm=0))
+    s = spell(pa=3, max_casts=1, crit=0)
+    best = optimize_damage(model, [s], 7)
+    assert 500 in best.result.items and best.rotation.get(-500) == 1
+    assert 501 in optimize_damage(model, [s], 7, weapon=False).result.items
+
+
+def test_weapon_gains_reuse_spell_knapsack():
+    from src.damage import weapon_gains
+    s = spell(pa=3, max_casts=2, crit=0, lines=[Line('terre', 10, 10, 10, 10)])
+    hit = weapon_attack(weapon_row(arme_pa=4, arme_crit=0, arme_lancers=2, arme_lignes='[["terre", 30, 30]]'))
+    # 7 PA: spells alone 2 x 10 = 20, one hit + one spell 30 + 10 = 40, two hits need 8 PA
+    assert weapon_gains([s], {500: hit}, {}, 7) == {500: pytest.approx(20)}
+    assert weapon_gains([s], {500: hit}, {}, 2) == {}

@@ -205,6 +205,11 @@ def spell_damage(spell, stats, target=None):
 
 def best_rotation(spells, stats, pa, target=None):
     """Turn rotation maximizing expected damage with `pa` action points: {spell id: casts}."""
+    return max(_rotations(spells, stats, pa, target), key=lambda b: b[0])[1]
+
+
+def _rotations(spells, stats, pa, target=None):
+    """Best (damage, rotation) for every budget of 0..pa action points (cost at most the budget)."""
     pa = int(pa)
     value = {s.id: spell_damage(s, stats, target)['esperance'] for s in spells}
     groups = {}
@@ -229,7 +234,34 @@ def best_rotation(spells, stats, pa, target=None):
                         new[budget] = (candidate, rot)
                 current = new
             best = [max(b, c, key=lambda x: x[0]) for b, c in zip(best, current)]
-    return max(best, key=lambda b: b[0])[1]
+    return best
+
+
+def weapon_actions(model):
+    """Hit of every weapon of the model with a damage line: {item id: action}, cached on the model."""
+    if 'weapon_actions' not in model._cache:
+        rows = model.items[model.items['type'].isin(WEAPON_TYPES)]
+        actions = {i: weapon_attack({**row.to_dict(), 'id': i}) for i, row in rows.iterrows()}
+        model._cache['weapon_actions'] = {i: a for i, a in actions.items() if a is not None}
+    return model._cache['weapon_actions']
+
+
+def weapon_gains(spells, actions, stats, pa, target=None):
+    """Damage each weapon adds to the best spell rotation: {item id: gain}, positive gains only.
+
+    With k hits of a weapon, the spells use the action points left: the spell knapsack is solved
+    once for every budget, each weapon then only tries its numbers of hits.
+    """
+    pa = int(pa)
+    best = [value for value, _ in _rotations(spells, stats, pa, target)]
+    gains = {}
+    for item_id, hit in actions.items():
+        value = spell_damage(hit, stats, target)['esperance']
+        casts = min(hit.max_casts or pa, pa // hit.pa)
+        gain = max(k * value + best[pa - k * hit.pa] for k in range(casts + 1)) - best[pa]
+        if gain > 1e-9:
+            gains[item_id] = gain
+    return gains
 
 
 def rotation_damage(spells, rotation, stats, target=None):
@@ -288,13 +320,21 @@ def evaluate(model, result, spells, targets, extra_weights=None, weapon=True):
     return DamageResult(result, stats, rotations[worst], per_target[worst], per_target, spells, score)
 
 
-def set_objective(model, grads, extra_weights):
-    """Objective: worst-case linearized damage over targets (+ secondary weighted stats)."""
+def set_objective(model, grads, extra_weights, gains=None):
+    """Objective: worst-case linearized damage over targets (+ secondary weighted stats).
+
+    `gains` (one dict per target, {item id: damage}) is the damage each weapon adds when worn.
+    """
+    gains = gains or [{} for _ in grads]
     secondary = LpAffineExpression([(model.stat_var(c), w) for c, w in extra_weights.items()])
     secondary -= model.cost_penalty()
+
+    def damage(k):
+        expr = LpAffineExpression([(model.stat_var(c), g) for c, g in grads[k].items()])
+        return expr + LpAffineExpression([(model.item_vars[i], g) for i, g in gains[k].items()])
+
     if len(grads) == 1:
-        linear = LpAffineExpression([(model.stat_var(c), g) for c, g in grads[0].items()])
-        model.problem.setObjective(linear + secondary)
+        model.problem.setObjective(damage(0) + secondary)
         return
     # max t s.t. t <= damage_target for every target (robust stuff)
     worst = model._cache.get('worst_damage')
@@ -302,9 +342,8 @@ def set_objective(model, grads, extra_weights):
         worst = model._cache['worst_damage'] = LpVariable('worst_damage')
     for name in [c.name for c in model.problem.constraints.values() if c.name and c.name.startswith('Robust_')]:
         del model.problem.constraints[name]
-    for k, grad in enumerate(grads):
-        expr = LpAffineExpression([(model.stat_var(c), g) for c, g in grad.items()])
-        model.problem.addConstraint(worst <= expr, f"Robust_{k}")
+    for k in range(len(grads)):
+        model.problem.addConstraint(worst <= damage(k), f"Robust_{k}")
     model.problem.setObjective(worst + secondary)
 
 
@@ -349,19 +388,25 @@ def _evaluate_fixed(model, spells, min_pa, targets, extra_weights, solver, items
 def _optimize_from(model, spells, min_pa, targets, extra_weights, iterations, patience, solver, start,
                    weapon=True):
     stats = {**model.base_stats, **start}
-    best, stall = None, 0
+    actions = weapon_actions(model) if weapon else {}
+    best, stall, hit = None, 0, None
     for _ in range(iterations):
-        grads = []
+        # Stats gradient of the rotation with the weapon worn last, plus the gain of every weapon
+        grads, gains = [], []
+        pa = max(stats.get(PA, 0), min_pa)
+        acts = spells + [hit] if hit else spells
         for target in targets:
-            rotation = best_rotation(spells, stats, max(stats.get(PA, 0), min_pa), target)
-            grads.append(gradient(spells, rotation, stats, target))
-        if not any(grads):
+            rotation = best_rotation(acts, stats, pa, target)
+            grads.append(gradient(acts, rotation, stats, target))
+            gains.append(weapon_gains(spells, actions, stats, pa, target) if actions else {})
+        if not any(grads) and not any(gains):
             return None
-        set_objective(model, grads, extra_weights)
+        set_objective(model, grads, extra_weights, gains)
         result = solve(model, solver=solver)
         if result.status != 'Optimal':
             return DamageResult(result, {}, {}, 0.0)
         current = evaluate(model, result, spells, targets, extra_weights, weapon)
+        hit = equipped_weapon(model, result) if weapon else None
         if best is None or current.score > best.score + 1e-6:
             best, stall = current, 0
         else:

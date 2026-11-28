@@ -7,8 +7,10 @@ def make_items(rows):
     """rows: dicts with id, type, and optional niveau/pano/condition/characteristic_*."""
     defaults = {'nom': None, 'niveau': 1, 'pano': -1, 'condition': None}
     df = pd.DataFrame([{**defaults, 'nom': f"item {r['id']}", **r} for r in rows])
-    num_cols = df.columns.difference(['nom', 'condition'])
+    num_cols = df.select_dtypes(include='number').columns
     df[num_cols] = df[num_cols].fillna(0)
+    if 'arme_lignes' in df:
+        df['arme_lignes'] = df['arme_lignes'].fillna('[]')
     return df
 
 
