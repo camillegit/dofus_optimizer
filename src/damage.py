@@ -425,7 +425,7 @@ def spells_report(spells, stats, rotation, target=None):
         d = spell_damage(spell, stats, target)
         rows.append({
             'id': spell.id, 'nom': spell.name, 'img': spell.img, 'pa': spell.pa,
-            'elements': spell.elements,
+            'elements': spell.elements, 'arme': spell.weapon,
             'normal': [math.floor(v) for v in d['normal']],
             'critique': [math.floor(v) for v in d['critique']],
             'chance_critique': round(100 * d['chance_critique']),

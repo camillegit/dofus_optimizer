@@ -2,6 +2,7 @@
 
 Example:
     python -m src.build feca --niveau 200 --exo pa pm --top 2
+    python -m src.build cra --arme 'Arc Volkorne'
 """
 import argparse
 import json
@@ -12,7 +13,9 @@ from dataclasses import dataclass, field
 from pulp import lpSum
 
 from . import characteristics, classes, conditions, prices
-from .damage import DAMAGE_STATS, ELEMENTS, Target, class_spells, optimize_damage, spells_report
+from .config import WEAPON_TYPES
+from .damage import DAMAGE_STATS, ELEMENTS, Target, class_spells, optimize_damage, spell_damage, spells_report
+from .prices import _normalize
 from .optimizer import (EQUIP_TYPES_MAP, PA, PM, PRIMARY_STATS, Options, base_stats_of, build_model,
                         compute_stats, load_data, set_bonus_count, violated_conditions)
 
@@ -59,6 +62,8 @@ class BuildRequest:
     prix: str = None            # CSV file of prices
     possede: str = None         # file of owned items
     budget: float = None
+    coups_arme: bool = True     # count the hits of the worn weapon in the rotation
+    arme: str = None            # weapon forced in the stuff (name or id)
 
 
 def to_python(value):
@@ -69,6 +74,21 @@ def to_python(value):
     if isinstance(value, (list, tuple)):
         return [to_python(v) for v in value]
     return value
+
+
+def resolve_weapon(value, items_df):
+    """Id of the weapon named `value` (name, accents and case ignored, or item id)."""
+    weapons = items_df[items_df['type'].isin(WEAPON_TYPES)]
+    text = str(value).strip()
+    if text.isdigit():
+        ids = weapons['id'][weapons['id'] == int(text)]
+        if ids.empty:
+            raise ValueError(f"Aucune arme d'id {text}")
+        return int(ids.iloc[0])
+    matches = weapons['id'][weapons['nom'].map(_normalize) == _normalize(text)]
+    if matches.empty:
+        raise ValueError(f"Arme inconnue : {text}")
+    return int(matches.iloc[0])
 
 
 def element_spells(breed, level):
@@ -93,11 +113,14 @@ def describe(model, best, spells, request, element, rank):
             'exo': next((characteristics.display_name(c) for i, c in result.exos if i == item_id), None),
             'a_verifier': conditions.unmodelled_atoms(conditions.parse(item['condition']), model.breed),
         })
+    hits = [s for s in best.spells if s.weapon]
     return to_python({
         'element': element,
         'rang': rank,
         'degats_par_tour': round(best.damage, 1),
         'degats_par_cible': {k: round(v, 1) for k, v in best.per_target.items()},
+        'degats_arme': round(sum(best.rotation.get(s.id, 0) * spell_damage(s, best.stats)['esperance']
+                                 for s in hits), 1),
         'items': items,
         'panoplies': [{'nom': model.bonuses.at[s, 'nom'], 'pieces': k} for s, k in result.bonuses],
         'points': {characteristics.display_name(c): v for c, v in result.points.items() if v},
@@ -126,10 +149,16 @@ def build_element(args):
     if request.possede:
         opts.owned = prices.load_owned(request.possede, items_df)
     model = build_model(items_df, bonuses_df, opts)
+    if request.arme is not None:
+        weapon = resolve_weapon(request.arme, items_df)
+        if weapon not in model.item_vars:
+            name = items_df.loc[items_df['id'] == weapon, 'nom'].iloc[0]
+            raise ValueError(f"{name} n'est pas équipable avec ces paramètres (niveau, conditions, budget)")
+        model.problem += model.item_vars[weapon] == 1, "Forced_weapon"
     builds, stuff_stats = [], []
     for rank in range(1, request.top + 1):
         best = optimize_damage(model, spells, request.pa, TARGETS[request.cible], PROFILES[request.profil],
-                               starts=starts, seeds=seeds if rank == 1 else None)
+                               starts=starts, seeds=seeds if rank == 1 else None, weapon=request.coups_arme)
         if best is None or best.result.status != 'Optimal':
             break
         builds.append(describe(model, best, spells, request, element, rank))
@@ -143,6 +172,8 @@ def build_element(args):
 
 def build(request, parallel=True):
     breed = conditions.class_id(request.classe)
+    if request.arme is not None:
+        resolve_weapon(request.arme, load_data()[0])     # unknown weapon: fail before any solve
     groups = element_spells(breed, request.niveau)
     if request.elements:
         groups = {e: s for e, s in groups.items() if e in request.elements}
@@ -185,10 +216,13 @@ def print_build(b):
     if b['points']:
         print("Points : " + ", ".join(f"{k} {v}" for k, v in b['points'].items()))
     print("Stats : " + ", ".join(f"{k} {v:g}" for k, v in b['stats'].items()))
-    print("Sorts (dégâts par lancer, normal / critique, espérance) :")
+    if b['degats_arme']:
+        print(f"dont arme : {b['degats_arme']:.0f} dégâts par tour")
+    print("Sorts et arme (dégâts par lancer, normal / critique, espérance) :")
     for s in b['sorts']:
         casts = f"x{s['lancers']}" if s['lancers'] else "  "
-        print(f"  {casts:>3} {s['nom']:<22} {s['pa']} PA  {s['normal'][0]}-{s['normal'][1]}"
+        name = f"{s['nom']} (arme)" if s['arme'] else s['nom']
+        print(f"  {casts:>3} {name:<29} {s['pa']} PA  {s['normal'][0]}-{s['normal'][1]}"
               f" / {s['critique'][0]}-{s['critique'][1]} ({s['chance_critique']}% crit)  ~{s['esperance']:.0f}")
 
 
@@ -213,6 +247,9 @@ def parse_args(argv=None):
     parser.add_argument('--prix', help='Fichier CSV de prix (colonnes id ou nom, et prix)')
     parser.add_argument('--possede', help='Fichier des items possédés (coût nul)')
     parser.add_argument('--budget', type=float, help='Budget maximal en kamas (nécessite --prix)')
+    parser.add_argument('--sans-arme', action='store_true',
+                        help="Ne pas compter les coups de l'arme (elle n'est choisie que pour ses stats)")
+    parser.add_argument('--arme', help="Arme imposée, nom ou id (ex. 'Arc Volkorne')")
     parser.add_argument('--json', action='store_true', help='Sortie JSON')
     args = parser.parse_args(argv)
     if args.budget is not None and not args.prix:
@@ -221,6 +258,8 @@ def parse_args(argv=None):
         conditions.class_id(args.classe)
         for c in args.exo:
             characteristics.resolve(c)
+        if args.arme is not None:
+            resolve_weapon(args.arme, load_data()[0])
     except ValueError as e:
         parser.error(str(e))
     return BuildRequest(
@@ -228,6 +267,7 @@ def parse_args(argv=None):
         exos=args.exo, max_exos=args.max_exo, parchemins=args.parchemins, points=not args.sans_points,
         profil=args.profil, cible=args.cible, top=args.top, diversite=args.diversite,
         no_dofus=args.no_dofus, no_pet=args.no_pet, prix=args.prix, possede=args.possede, budget=args.budget,
+        coups_arme=not args.sans_arme, arme=args.arme,
     ), args.json
 
 
