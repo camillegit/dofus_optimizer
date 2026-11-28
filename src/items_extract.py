@@ -3,7 +3,7 @@ from datetime import datetime
 import pandas as pd
 
 from .config import BASE_URL_ITEMS, DATA_DIR, EQUIP_TYPES
-from .utils import fetch_all
+from .utils import effect_value, fetch_all
 
 
 def parse_item_data(item: dict) -> dict | None:
@@ -29,9 +29,8 @@ def parse_item_data(item: dict) -> dict | None:
         to_value = effect.get("to")
 
         # Characteristic 0 holds non-stat effects (spell boosts, durability, mount data): skipped.
-        # Check if both 'from' and 'to' exist, then take the max of both
         if characteristic and from_value is not None and to_value is not None:
-            entry[f"characteristic_{characteristic}"] = max(from_value, to_value)
+            entry[f"characteristic_{characteristic}"] = effect_value(from_value, to_value)
 
     return entry
 

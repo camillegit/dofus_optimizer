@@ -3,7 +3,7 @@ from datetime import datetime
 import pandas as pd
 
 from .config import BASE_URL_PANOS, DATA_DIR
-from .utils import fetch_all
+from .utils import effect_value, fetch_all
 
 
 def parse_pano_data(item_set: dict) -> dict | None:
@@ -27,7 +27,7 @@ def parse_pano_data(item_set: dict) -> dict | None:
             charac = eff.get("characteristic")
             v_from, v_to = eff.get("from"), eff.get("to")
             if charac and v_from is not None and v_to is not None:
-                entry[f"bonus_{i}_characteristic_{charac}"] = max(v_from, v_to)
+                entry[f"bonus_{i}_characteristic_{charac}"] = effect_value(v_from, v_to)
 
     return entry
 

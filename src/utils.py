@@ -9,6 +9,11 @@ from .config import PAGE_SIZE
 session = requests.Session()
 
 
+def effect_value(low, high):
+    """Best roll of an effect. `to` is 0 when the value is fixed, maluses included (from=-20, to=0)."""
+    return low if high == 0 else max(low, high)
+
+
 def fetch_json(url: str, params=None, max_retries: int = 3, retry_delay: float = 2.0):
     """Fetch JSON from a URL with retries. Returns None on 404 or after repeated failures."""
     for attempt in range(1, max_retries + 1):
