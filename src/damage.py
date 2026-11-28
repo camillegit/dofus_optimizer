@@ -61,6 +61,7 @@ class Spell:
     max_casts: int            # per turn, against a single target (None = unlimited)
     melee: bool
     lines: list = field(default_factory=list)
+    variant: int = None       # pair of variants: only one of the two can be used
 
     @property
     def elements(self):
@@ -121,6 +122,7 @@ def class_spells(breed, level):
             id=spell['id'], name=spell['nom'], img=spell.get('img'), pa=lv['pa'], crit=lv['crit'],
             max_casts=min(limits) if limits else None, melee=(lv['po_max'] or 0) <= 1,
             lines=[Line(el, lo, hi, clo, chi) for (el, lo, hi), (_, clo, chi) in zip(normal, critical)],
+            variant=spell.get('variante'),
         ))
     return spells
 
@@ -180,22 +182,28 @@ def best_rotation(spells, stats, pa, target=None):
     """Turn rotation maximizing expected damage with `pa` action points: {spell id: casts}."""
     pa = int(pa)
     value = {s.id: spell_damage(s, stats, target)['esperance'] for s in spells}
-    # Bounded knapsack by dynamic programming over action points
-    best = [(0.0, {})] * (pa + 1)
+    groups = {}
     for spell in spells:
-        if spell.pa <= 0:
-            continue
-        casts = spell.max_casts if spell.max_casts is not None else pa // spell.pa
-        for _ in range(casts):
-            new = list(best)
-            for budget in range(spell.pa, pa + 1):
-                prev_value, prev_rot = best[budget - spell.pa]
-                candidate = prev_value + value[spell.id]
-                if candidate > new[budget][0] + 1e-9:
-                    rot = dict(prev_rot)
-                    rot[spell.id] = rot.get(spell.id, 0) + 1
-                    new[budget] = (candidate, rot)
-            best = new
+        if spell.pa > 0:
+            groups.setdefault(('spell', spell.id) if spell.variant is None else spell.variant, []).append(spell)
+    # Bounded knapsack by dynamic programming over action points, one spell per pair of variants
+    best = [(0.0, {})] * (pa + 1)
+    for group in groups.values():
+        start = best
+        for spell in group:
+            current = start
+            casts = spell.max_casts if spell.max_casts is not None else pa // spell.pa
+            for _ in range(casts):
+                new = list(current)
+                for budget in range(spell.pa, pa + 1):
+                    prev_value, prev_rot = current[budget - spell.pa]
+                    candidate = prev_value + value[spell.id]
+                    if candidate > new[budget][0] + 1e-9:
+                        rot = dict(prev_rot)
+                        rot[spell.id] = rot.get(spell.id, 0) + 1
+                        new[budget] = (candidate, rot)
+                current = new
+            best = [max(b, c, key=lambda x: x[0]) for b, c in zip(best, current)]
     return max(best, key=lambda b: b[0])[1]
 
 
@@ -225,9 +233,11 @@ class DamageResult:
     damage: float                       # expected damage of the rotation (worst target if several)
     per_target: dict = field(default_factory=dict)
     spells: list = field(default_factory=list)
+    score: float = 0.0                  # damage + secondary weighted stats: what the search maximizes
 
 
-def evaluate(model, result, spells, targets):
+def evaluate(model, result, spells, targets, extra_weights=None):
+    extra_weights = extra_weights or {}
     stats = compute_stats(model, result, DAMAGE_STATS + [PA])
     per_target = {}
     rotations = {}
@@ -236,7 +246,9 @@ def evaluate(model, result, spells, targets):
         rotations[target.name] = rotation
         per_target[target.name] = rotation_damage(spells, rotation, stats, target)
     worst = min(per_target, key=per_target.get)
-    return DamageResult(result, stats, rotations[worst], per_target[worst], per_target, spells)
+    secondary = compute_stats(model, result, list(extra_weights))
+    score = per_target[worst] + sum(w * secondary[c] for c, w in extra_weights.items())
+    return DamageResult(result, stats, rotations[worst], per_target[worst], per_target, spells, score)
 
 
 def set_objective(model, grads, extra_weights):
@@ -272,12 +284,12 @@ def optimize_damage(model, spells, min_pa, targets=None, extra_weights=None, ite
     best = None
     for items in (seeds or []):
         current = _evaluate_fixed(model, spells, min_pa, targets or [Target()], extra_weights or {}, solver, items)
-        if current is not None and (best is None or current.damage > best.damage):
+        if current is not None and (best is None or current.score > best.score):
             best = current
     for start in (starts or [{}]):
         current = _optimize_from(model, spells, min_pa, targets or [Target()], extra_weights or {},
                                  iterations, patience, solver, start)
-        if current is not None and (best is None or current.damage > best.damage):
+        if current is not None and (best is None or current.score > best.score):
             best = current
     return best
 
@@ -309,8 +321,8 @@ def _optimize_from(model, spells, min_pa, targets, extra_weights, iterations, pa
         result = solve(model, solver=solver)
         if result.status != 'Optimal':
             return DamageResult(result, {}, {}, 0.0)
-        current = evaluate(model, result, spells, targets)
-        if best is None or current.damage > best.damage + 1e-6:
+        current = evaluate(model, result, spells, targets, extra_weights)
+        if best is None or current.score > best.score + 1e-6:
             best, stall = current, 0
         else:
             stall += 1

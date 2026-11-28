@@ -38,6 +38,34 @@ def test_rotation_knapsack():
     assert best_rotation([a, b], {}, 6) == {1: 2}
 
 
+def test_rotation_uses_one_spell_per_variant_pair():
+    a = spell(id=1, pa=3, max_casts=1, lines=[Line('terre', 100, 100, 100, 100)], crit=0, variant=7)
+    b = spell(id=2, pa=3, max_casts=1, lines=[Line('terre', 90, 90, 90, 90)], crit=0, variant=7)
+    assert best_rotation([a, b], {}, 6) == {1: 1}
+    b.variant = None
+    assert best_rotation([a, b], {}, 6) == {1: 1, 2: 1}
+
+
+def test_class_spells_include_both_variants():
+    spells = {s.name: s for s in class_spells(8, 200)}
+    assert 'Colère de Iop' in spells
+    pairs = [s.variant for s in class_spells(8, 200)]
+    assert all(v is not None for v in pairs)
+
+
+def test_secondary_weights_decide_between_stuffs():
+    # Same damage, the search must keep the stuff with the most vitality
+    s = spell(crit=0, max_casts=3, lines=[Line('terre', 10, 10, 10, 10)])
+    items = make_items([
+        {'id': 1, 'type': 16, FORCE: 60, 'characteristic_11': 0},
+        {'id': 2, 'type': 16, FORCE: 60, 'characteristic_11': 500},
+    ])
+    model = build_model(items, make_panos([{'id': 0}]), Options(pa=0, pm=0))
+    best = optimize_damage(model, [s], 7, extra_weights={'characteristic_11': 0.5})
+    assert best.result.items == [2]
+    assert best.score == pytest.approx(best.damage + 250)
+
+
 def test_gradient_is_exact_partial_derivative():
     s = spell(crit=0)
     grad = gradient([s], {1: 2}, {FORCE: 100})

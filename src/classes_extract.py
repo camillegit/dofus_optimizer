@@ -49,7 +49,15 @@ def chunks(values, size=40):
 
 def extract_classes():
     breeds = fetch_all(f"{BASE_URL}/breeds", desc="Fetching classes")
-    spell_ids = sorted({sid for b in breeds for sid in b.get('breedSpellsId', [])})
+    # breedSpellsId only lists one spell of each pair of variants
+    variants = fetch_all(f"{BASE_URL}/spell-variants", desc="Fetching spell variants")
+    variant_of = {sid: v['id'] for v in variants for sid in v['spellIds']}
+    breed_spells = {
+        b['id']: list(dict.fromkeys(b.get('breedSpellsId', []) + [sid for v in variants if v['breedId'] == b['id']
+                                                                  for sid in v['spellIds']]))
+        for b in breeds
+    }
+    spell_ids = sorted({sid for ids in breed_spells.values() for sid in ids})
 
     spells, levels = {}, {}
     for ids in chunks(spell_ids):
@@ -72,9 +80,10 @@ def extract_classes():
                     'id': sid,
                     'nom': spells[sid]['name']['fr'],
                     'img': spells[sid].get('img'),
+                    'variante': variant_of.get(sid),
                     'niveaux': sorted(levels.get(sid, []), key=lambda lv: lv['grade']),
                 }
-                for sid in breed.get('breedSpellsId', []) if sid in spells
+                for sid in breed_spells[breed['id']] if sid in spells
             ],
         }
 
