@@ -16,6 +16,8 @@ CLASSES_FILE = PROCESSED_DIR / "classes.json"
 #  "Dague", "Épée", "Hache", "Faux", "Pelle", "Trophée", "Dofus", "Boucliers"]
 # ["Familier", "Montilier", "Dragodinde", "Muldo", "Volkorne"]: a single slot shared by pets and mounts
 PET_MOUNT_TYPES = [18, 121, 331, 332, 333]
+# Arc, Baguette, Bâton, Dague, Épée, Marteau, Pelle, Hache, Faux (shields, type 82, are not weapons)
+WEAPON_TYPES = [2, 3, 4, 5, 6, 7, 8, 19, 22]
 EQUIP_TYPES = [16, 17, 9, 1, 3, 11, 10, 7, 4, 2, 5, 6, 19, 22, 8, 151, 23, 82] + PET_MOUNT_TYPES
 
 PAGE_SIZE = 50

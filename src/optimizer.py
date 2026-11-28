@@ -10,11 +10,13 @@ from pulp import HiGHS, LpAffineExpression, LpMaximize, LpProblem, LpStatus, LpV
 
 try:
     from . import characteristics, classes, conditions, prices
+    from .config import WEAPON_TYPES
 except ImportError:  # run as a script: python src/optimizer.py
     import characteristics
     import classes
     import conditions
     import prices
+    from config import WEAPON_TYPES
 
 DATA_PROCESSED_DIR = Path(__file__).resolve().parent.parent / 'data' / 'processed'
 
@@ -26,7 +28,6 @@ EQUIP_TYPES_MAP = {
     18: "Familier", 121: "Montilier", 331: "Dragodinde", 332: "Muldo", 333: "Volkorne",
 }
 
-WEAPON_TYPES = [3, 7, 4, 2, 5, 6, 19, 22, 8]
 DOFUS_TROPHY_TYPES = [151, 23]
 PET_MOUNT_TYPES = [18, 121, 331, 332, 333]
 RING_TYPE = 9
@@ -48,9 +49,11 @@ def load_data(data_dir=DATA_PROCESSED_DIR):
     items_df = pd.read_parquet(Path(data_dir) / 'dofus_items_processed.parquet')
     bonuses_df = pd.read_parquet(Path(data_dir) / 'dofus_panos_processed.parquet')
 
-    # Replace NaN values with 0 (except the textual condition column)
-    num_cols = items_df.columns.difference(['nom', 'condition'])
+    # Replace NaN values with 0 in numeric columns (text columns keep None)
+    num_cols = items_df.select_dtypes(include='number').columns
     items_df[num_cols] = items_df[num_cols].fillna(0)
+    if 'arme_lignes' in items_df:
+        items_df['arme_lignes'] = items_df['arme_lignes'].fillna('[]')
     bonuses_df = bonuses_df.fillna(0)
     return items_df, bonuses_df
 
