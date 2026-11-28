@@ -11,6 +11,7 @@ The expected damage is bilinear in the stuff (crit x stats, % damage x stats). T
 linearizes it around the current stuff (exact partial derivatives), solves the MILP, updates the
 rotation and repeats; every stuff is evaluated with the exact formula and the best one is kept.
 """
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -36,10 +37,11 @@ EFFECT_ELEMENT = {effect: element for element, ids in ELEMENTS.items() for effec
 
 POWER, DAMAGE, CRIT, CRIT_DAMAGE = 'characteristic_25', 'characteristic_16', 'characteristic_18', 'characteristic_86'
 SPELL_DAMAGE, RANGED_DAMAGE, MELEE_DAMAGE = 'characteristic_123', 'characteristic_120', 'characteristic_125'
+WEAPON_DAMAGE = 'characteristic_122'
 PA = 'characteristic_1'
 
 DAMAGE_STATS = sorted({ids[2] for ids in ELEMENTS.values()} | {ids[3] for ids in ELEMENTS.values()}
-                      | {POWER, DAMAGE, CRIT, CRIT_DAMAGE, SPELL_DAMAGE, RANGED_DAMAGE, MELEE_DAMAGE})
+                      | {POWER, DAMAGE, CRIT, CRIT_DAMAGE, SPELL_DAMAGE, WEAPON_DAMAGE, RANGED_DAMAGE, MELEE_DAMAGE})
 
 
 @dataclass
@@ -62,6 +64,7 @@ class Spell:
     melee: bool
     lines: list = field(default_factory=list)
     variant: int = None       # pair of variants: only one of the two can be used
+    weapon: bool = False      # weapon hit: % weapon damage instead of % spell damage
 
     @property
     def elements(self):
@@ -127,6 +130,25 @@ def class_spells(breed, level):
     return spells
 
 
+def weapon_attack(item):
+    """Hit of a weapon item (row of the items table) as a rotation action, None without damage line.
+
+    Ids are negative (-item id) to never collide with spell ids. The critical bonus of the weapon
+    is added to the base of every damage line.
+    """
+    lines = json.loads(item.get('arme_lignes') or '[]')
+    pa = int(item.get('arme_pa') or 0)
+    if not lines or pa <= 0:
+        return None
+    bonus = int(item.get('arme_bonus_crit') or 0)
+    casts = int(item.get('arme_lancers') or 0)
+    return Spell(
+        id=-int(item['id']), name=item['nom'], img=item.get('img'), pa=pa, crit=int(item.get('arme_crit') or 0),
+        max_casts=casts or None, melee=(item.get('arme_po_max') or 0) <= 1,
+        lines=[Line(el, lo, hi, lo + bonus, hi + bonus) for el, lo, hi in lines], weapon=True,
+    )
+
+
 @dataclass
 class Target:
     """Resistances of the target: element -> (% resistance, fixed resistance)."""
@@ -150,7 +172,8 @@ def after_target(value, element, target):
 
 def multiplier(spell, stats):
     distance = stats.get(MELEE_DAMAGE if spell.melee else RANGED_DAMAGE, 0)
-    return (100 + stats.get(SPELL_DAMAGE, 0)) / 100 * (100 + distance) / 100
+    percent = stats.get(WEAPON_DAMAGE if spell.weapon else SPELL_DAMAGE, 0)
+    return (100 + percent) / 100 * (100 + distance) / 100
 
 
 def crit_chance(spell, stats):

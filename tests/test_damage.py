@@ -1,12 +1,13 @@
 import pytest
 
 from src.damage import (Line, Spell, Target, best_rotation, class_spells, gradient, optimize_damage,
-                        rotation_damage, spell_damage)
-from src.optimizer import Options, build_model
+                        rotation_damage, spell_damage, weapon_attack)
+from src.optimizer import Options, build_model, load_data
 from tests.helpers import make_items, make_panos
 
 FORCE, POWER, DO, CRIT, DOCRI, SPELLS_PCT = ('characteristic_10', 'characteristic_25', 'characteristic_16',
                                               'characteristic_18', 'characteristic_86', 'characteristic_123')
+WEAPON_PCT, MELEE_PCT, FIRE = 'characteristic_122', 'characteristic_125', 'characteristic_15'
 
 
 def spell(**kw):
@@ -104,3 +105,38 @@ def test_optimize_damage_picks_best_exact_damage():
     assert best.result.items == [2]
     assert best.rotation == {1: 2}
     assert best.damage == pytest.approx(120)
+
+
+def weapon_row(**kw):
+    row = dict(id=500, nom='Marteau', img=None, arme_pa=4, arme_po_min=1, arme_po_max=1, arme_lancers=1,
+               arme_crit=20, arme_bonus_crit=5, arme_lignes='[["feu", 10, 20], ["terre", 4, 6]]')
+    return {**row, **kw}
+
+
+def test_weapon_attack_fields():
+    w = weapon_attack(weapon_row())
+    assert (w.id, w.pa, w.crit, w.max_casts, w.melee, w.weapon) == (-500, 4, 20, 1, True, True)
+    assert w.lines == [Line('feu', 10, 20, 15, 25), Line('terre', 4, 6, 9, 11)]
+    assert weapon_attack(weapon_row(arme_lancers=0)).max_casts is None
+    assert not weapon_attack(weapon_row(arme_po_max=5)).melee
+    assert weapon_attack(weapon_row(arme_lignes='[]')) is None
+    assert weapon_attack(weapon_row(arme_pa=0)) is None
+
+
+def test_weapon_damage_uses_weapon_percent_and_crit_bonus():
+    w = weapon_attack(weapon_row(arme_lignes='[["feu", 10, 20]]'))
+    stats = {FIRE: 100, DO: 5, DOCRI: 10, CRIT: 30, WEAPON_PCT: 20, SPELLS_PCT: 50, MELEE_PCT: 10}
+    d = spell_damage(w, stats)
+    mult = 1.2 * 1.1                                   # % weapon damage and % melee, not % spell damage
+    assert d['normal'] == pytest.approx((25 * mult, 45 * mult))            # 10*2+5, 20*2+5
+    assert d['critique'] == pytest.approx((45 * mult, 65 * mult))          # (10+5)*2+5+10, (20+5)*2+5+10
+    assert d['chance_critique'] == pytest.approx(0.5)
+    assert d['esperance'] == pytest.approx(0.5 * 35 * mult + 0.5 * 55 * mult)
+
+
+def test_real_weapon_attack():
+    items, _ = load_data()
+    row = items[items['nom'] == 'Marteau Phossile'].iloc[0].to_dict()
+    w = weapon_attack(row)
+    assert (w.pa, w.crit, w.max_casts, w.melee) == (4, 15, 1, True)
+    assert w.lines == [Line('feu', 26, 31, 34, 39), Line('air', 26, 31, 34, 39)]
