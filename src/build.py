@@ -102,7 +102,7 @@ def describe(model, best, spells, request, element, rank):
         'panoplies': [{'nom': model.bonuses.at[s, 'nom'], 'pieces': k} for s, k in result.bonuses],
         'points': {characteristics.display_name(c): v for c, v in result.points.items() if v},
         'stats': {characteristics.display_name(c): stats[c] for c in DISPLAY_STATS if stats.get(c)},
-        'sorts': sorted(spells_report(spells, best.stats, best.rotation),
+        'sorts': sorted(spells_report(best.spells, best.stats, best.rotation),
                         key=lambda r: (-r['lancers'], -r['esperance'])),
         'cout': result.cost,
         'conditions_ok': not violated_conditions(model, result),

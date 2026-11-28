@@ -140,3 +140,30 @@ def test_real_weapon_attack():
     w = weapon_attack(row)
     assert (w.pa, w.crit, w.max_casts, w.melee) == (4, 15, 1, True)
     assert w.lines == [Line('feu', 26, 31, 34, 39), Line('air', 26, 31, 34, 39)]
+
+
+def weapon_model(arme_pa=4):
+    # The weapon carries some strength so that the search wears it (choosing it for its hit is 2.3)
+    items = make_items([
+        {'id': 500, 'type': 7, FORCE: 10, **{k: v for k, v in weapon_row(arme_pa=arme_pa).items()
+                                            if k.startswith('arme_')}},
+        {'id': 1, 'type': 16, FORCE: 100},
+    ])
+    return build_model(items, make_panos([{'id': 0}]), Options(pa=0, pm=0))
+
+
+def test_worn_weapon_joins_rotation():
+    s = spell(pa=3, max_casts=1, crit=0)
+    model = weapon_model()
+    best = optimize_damage(model, [s], 7)
+    assert 500 in best.result.items
+    assert best.rotation == {1: 1, -500: 1}
+    assert any(a.weapon for a in best.spells)
+    without = optimize_damage(model, [s], 7, weapon=False)
+    assert without.rotation == {1: 1} and best.damage > without.damage
+
+
+def test_weapon_left_out_without_enough_pa():
+    s = spell(pa=3, max_casts=2, crit=0, lines=[Line('terre', 100, 100, 100, 100)])
+    best = optimize_damage(weapon_model(arme_pa=5), [s], 7)
+    assert best.rotation == {1: 2}                     # 3 + 3 PA, no 5 PA left for the weapon

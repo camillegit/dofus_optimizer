@@ -20,9 +20,11 @@ from pulp import LpAffineExpression, LpVariable
 
 try:
     from . import classes
+    from .config import WEAPON_TYPES
     from .optimizer import compute_stats, solve
 except ImportError:  # run as a script
     import classes
+    from config import WEAPON_TYPES
     from optimizer import compute_stats, solve
 
 # element -> (damage effect, life steal effect, characteristic, elemental damage, % resistance, fixed resistance)
@@ -259,8 +261,20 @@ class DamageResult:
     score: float = 0.0                  # damage + secondary weighted stats: what the search maximizes
 
 
-def evaluate(model, result, spells, targets, extra_weights=None):
+def equipped_weapon(model, result):
+    """Action of the weapon worn in a solution, None without weapon or without damage line."""
+    for item_id in result.items:
+        row = model.items.loc[item_id]
+        if row['type'] in WEAPON_TYPES:
+            return weapon_attack({**row.to_dict(), 'id': item_id})
+    return None
+
+
+def evaluate(model, result, spells, targets, extra_weights=None, weapon=True):
+    """Exact damage of a solution. With `weapon`, the hit of the worn weapon joins the rotation."""
     extra_weights = extra_weights or {}
+    hit = equipped_weapon(model, result) if weapon else None
+    spells = spells + [hit] if hit else spells
     stats = compute_stats(model, result, DAMAGE_STATS + [PA])
     per_target = {}
     rotations = {}
@@ -295,7 +309,7 @@ def set_objective(model, grads, extra_weights):
 
 
 def optimize_damage(model, spells, min_pa, targets=None, extra_weights=None, iterations=8, patience=2,
-                    solver='cbc', starts=None, seeds=None):
+                    solver='cbc', starts=None, seeds=None, weapon=True):
     """Sequential linearization of the expected rotation damage. Returns the best DamageResult.
 
     The gradient is taken halfway between the previous linearization point and the new stuff
@@ -303,34 +317,37 @@ def optimize_damage(model, spells, min_pa, targets=None, extra_weights=None, ite
     Several starting points (characteristics of a reference stuff, e.g. the best single-element
     stuffs for a multi-element search) can be given; the best stuff over all runs is returned.
     `seeds` are item lists evaluated as such (characteristic points and exos re-optimized).
+    With `weapon`, the hit of the worn weapon counts in the rotation.
     """
     best = None
     for items in (seeds or []):
-        current = _evaluate_fixed(model, spells, min_pa, targets or [Target()], extra_weights or {}, solver, items)
+        current = _evaluate_fixed(model, spells, min_pa, targets or [Target()], extra_weights or {}, solver, items,
+                                  weapon)
         if current is not None and (best is None or current.score > best.score):
             best = current
     for start in (starts or [{}]):
         current = _optimize_from(model, spells, min_pa, targets or [Target()], extra_weights or {},
-                                 iterations, patience, solver, start)
+                                 iterations, patience, solver, start, weapon)
         if current is not None and (best is None or current.score > best.score):
             best = current
     return best
 
 
-def _evaluate_fixed(model, spells, min_pa, targets, extra_weights, solver, items):
+def _evaluate_fixed(model, spells, min_pa, targets, extra_weights, solver, items, weapon=True):
     """Best rotation damage of a given set of items (other decisions re-optimized once)."""
     fixed = set(items)
     saved = {i: (var.lowBound, var.upBound) for i, var in model.item_vars.items()}
     for i, var in model.item_vars.items():
         var.lowBound = var.upBound = 1 if i in fixed else 0
     try:
-        return _optimize_from(model, spells, min_pa, targets, extra_weights, 2, 1, solver, {})
+        return _optimize_from(model, spells, min_pa, targets, extra_weights, 2, 1, solver, {}, weapon)
     finally:
         for i, var in model.item_vars.items():
             var.lowBound, var.upBound = saved[i]
 
 
-def _optimize_from(model, spells, min_pa, targets, extra_weights, iterations, patience, solver, start):
+def _optimize_from(model, spells, min_pa, targets, extra_weights, iterations, patience, solver, start,
+                   weapon=True):
     stats = {**model.base_stats, **start}
     best, stall = None, 0
     for _ in range(iterations):
@@ -344,7 +361,7 @@ def _optimize_from(model, spells, min_pa, targets, extra_weights, iterations, pa
         result = solve(model, solver=solver)
         if result.status != 'Optimal':
             return DamageResult(result, {}, {}, 0.0)
-        current = evaluate(model, result, spells, targets, extra_weights)
+        current = evaluate(model, result, spells, targets, extra_weights, weapon)
         if best is None or current.score > best.score + 1e-6:
             best, stall = current, 0
         else:
