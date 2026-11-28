@@ -2,7 +2,10 @@ import json
 
 import pandas as pd
 
+from src import classes
+from src.classes_extract import linked_spell_ids, parse_level
 from src.config import WEAPON_TYPES
+from src.damage import class_spells
 from src.items_extract import parse_item_data
 from src.optimizer import load_data
 from src.pano_extract import parse_pano_data
@@ -68,3 +71,32 @@ def test_processed_weapons():
     weapons = items[items['arme_pa'] > 0]
     assert len(weapons) > 500 and weapons['type'].isin(WEAPON_TYPES).all()
     assert (items.loc[items['arme_pa'] == 0, 'arme_lignes'] == '[]').all()
+
+
+def test_trap_effect_holds_linked_spell_lines():
+    trap = {'effectId': 400, 'diceNum': 9, 'diceSide': 2, 'triggers': 'I', 'targetMask': 'a,A'}
+    level = {'grade': 2, 'effects': [trap], 'criticalEffect': []}
+    hit = {'effectId': 99, 'diceNum': 17, 'diceSide': 19, 'triggers': 'I', 'targetMask': 'A'}
+    assert linked_spell_ids([level]) == [9]
+    linked = {(9, 1): {'effects': []}, (9, 2): {'effects': [hit]}}
+    line, = parse_level(level, linked)['effets'][0]['effets_lies']
+    assert (line['effet'], line['min'], line['max']) == (99, 17, 19)
+
+
+def spell_effects(breed, name):
+    spell = next(s for s in classes.get_class(breed)['sorts'] if s['nom'] == name)
+    return classes.spell_level(spell, 200)['effets']
+
+
+def test_processed_poison_durations_and_glyph_lines():
+    def poison(name):
+        return next(e['duree_declenchement'] for e in spell_effects(4, name) if e['declencheurs'] == 'TB' and e['effet'] == 98)
+    assert poison('Arsenic') == 2 and poison('Injection Toxique') == 3
+    glyph = next(e for e in spell_effects(1, 'Vallée') if e['effet'] == 401)
+    assert glyph['duree'] == 2
+    assert (96, 28, 32) in {(e['effet'], e['min'], e['max']) for e in glyph['effets_lies']}
+
+
+def test_lines_exclusive_on_target_life_are_not_added():
+    spell = next(s for s in class_spells(4, 200) if s.name == 'Attaque Mortelle')
+    assert [(line.low, line.high, line.crit_low, line.crit_high) for line in spell.lines] == [(43, 48, 52, 58)]

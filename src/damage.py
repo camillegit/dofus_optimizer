@@ -82,17 +82,18 @@ class Spell:
 
 # Target mask letters of a standard enemy (player or monster); J/j are summons, a/c allies and caster
 ENEMY_TARGETS = {'A', 'L', 'M', 'D', 'H'}
+LOW_LIFE = re.compile(r'^\*?V\d')                  # target below a % of its life (vN: above)
 REQUIRED_CONDITION = re.compile(r'^\*?[EF]\d')     # target / caster must have a state, or be a given creature
 
 
 def hits_standard_enemy(mask):
-    """Whether an effect applies to an ordinary enemy (no state, not a summon).
+    """Whether an effect applies to an ordinary enemy (no state, not a summon, above half its life).
 
     Several lines of a spell are often alternatives depending on the target (summons, states):
     only the lines applying to an ordinary enemy are counted.
     """
     tokens = [t for t in (mask or 'A').split(',') if t]
-    if any(REQUIRED_CONDITION.match(t) for t in tokens):
+    if any(REQUIRED_CONDITION.match(t) or LOW_LIFE.match(t) for t in tokens):
         return False
     return bool(ENEMY_TARGETS & set(tokens))
 

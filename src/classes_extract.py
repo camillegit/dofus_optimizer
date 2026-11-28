@@ -14,9 +14,14 @@ STAT_COST_FIELDS = {
 }
 
 
-def parse_effect(effect):
+# Effects laying a trap / a start of turn glyph / an end of turn glyph; their damage is in the
+# linked spell `diceNum`, grade `diceSide`
+MARK_EFFECTS = {400, 401, 402}
+
+
+def parse_effect(effect, linked=None):
     low, high = effect.get('diceNum', 0), effect.get('diceSide', 0)
-    return {
+    parsed = {
         'effet': effect.get('effectId'),
         'min': low,
         'max': max(low, high),
@@ -24,9 +29,22 @@ def parse_effect(effect):
         'declencheurs': effect.get('triggers'),
         'cibles': effect.get('targetMask'),
     }
+    if effect.get('effectTriggerDuration'):
+        parsed['duree_declenchement'] = effect['effectTriggerDuration']
+    if parsed['effet'] in MARK_EFFECTS:
+        level = (linked or {}).get((low, high), {})
+        parsed['effets_lies'] = [parse_effect(e) for e in level.get('effects', [])
+                                 if e.get('effectId') not in MARK_EFFECTS]
+    return parsed
 
 
-def parse_level(level):
+def linked_spell_ids(levels):
+    """Spells holding the damage of the traps and glyphs laid by these raw spell levels."""
+    return sorted({e['diceNum'] for level in levels for key in ('effects', 'criticalEffect')
+                   for e in level.get(key, []) if e.get('effectId') in MARK_EFFECTS})
+
+
+def parse_level(level, linked=None):
     return {
         'grade': level['grade'],
         'niveau_min': level.get('minPlayerLevel', 0),
@@ -37,8 +55,8 @@ def parse_level(level):
         'lancers_par_tour': level.get('maxCastPerTurn', 0),
         'lancers_par_cible': level.get('maxCastPerTarget', 0),
         'intervalle': level.get('minCastInterval', 0),
-        'effets': [parse_effect(e) for e in level.get('effects', [])],
-        'effets_critiques': [parse_effect(e) for e in level.get('criticalEffect', [])],
+        'effets': [parse_effect(e, linked) for e in level.get('effects', [])],
+        'effets_critiques': [parse_effect(e, linked) for e in level.get('criticalEffect', [])],
     }
 
 
@@ -59,14 +77,20 @@ def extract_classes():
     }
     spell_ids = sorted({sid for ids in breed_spells.values() for sid in ids})
 
-    spells, levels = {}, {}
+    spells, raw_levels, linked = {}, [], {}
     for ids in chunks(spell_ids):
         params = [("id[$in][]", i) for i in ids]
         for spell in fetch_all(f"{BASE_URL}/spells", params, desc="Fetching spells"):
             spells[spell['id']] = spell
         params = [("spellId[$in][]", i) for i in ids]
-        for level in fetch_all(f"{BASE_URL}/spell-levels", params, desc="Fetching spell levels"):
-            levels.setdefault(level['spellId'], []).append(parse_level(level))
+        raw_levels += fetch_all(f"{BASE_URL}/spell-levels", params, desc="Fetching spell levels")
+    for ids in chunks(linked_spell_ids(raw_levels)):
+        params = [("spellId[$in][]", i) for i in ids]
+        for level in fetch_all(f"{BASE_URL}/spell-levels", params, desc="Fetching traps and glyphs"):
+            linked[level['spellId'], level['grade']] = level
+    levels = {}
+    for level in raw_levels:
+        levels.setdefault(level['spellId'], []).append(parse_level(level, linked))
 
     classes = {}
     for breed in breeds:
