@@ -62,3 +62,11 @@ def test_build_endpoint_unknown_weapon(server):
     with pytest.raises(urllib.error.HTTPError) as error:
         urllib.request.urlopen(request)
     assert error.value.code == 400 and 'Arme inconnue' in json.loads(error.value.read())['erreur']
+
+
+def test_build_request_deferred_fields():
+    request = build_request({'classe': '4', 'differes': False, 'proba_poison': 0, 'proba_glyphe': '0.25'})
+    assert (request.differes, request.proba_poison, request.proba_glyphe) == (False, 0.0, 0.25)
+    for bad in (2, -1, 'nan', 'x'):
+        with pytest.raises(ValueError):
+            build_request({'classe': '4', 'proba_poison': bad})

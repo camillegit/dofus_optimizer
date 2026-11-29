@@ -58,3 +58,22 @@ def test_without_weapon_hits_no_weapon_in_rotation():
     report = build(BuildRequest('cra', elements=['terre'], coups_arme=False), parallel=False)
     best = report['builds'][0]
     assert not any(s['arme'] for s in best['sorts']) and best['degats_arme'] == 0
+
+
+def test_deferred_options_parsed():
+    request, _ = parse_args(['sram', '--sans-differes', '--proba-poison', '0.7', '--proba-glyphe', '1'])
+    assert (request.differes, request.proba_poison, request.proba_glyphe) == (False, 0.7, 1.0)
+    request, _ = parse_args(['sram'])
+    assert (request.differes, request.proba_poison, request.proba_glyphe) == (True, 0.9, 0.5)
+    for bad in ('1.5', '-0.1', 'nan', 'x'):
+        with pytest.raises(SystemExit):
+            parse_args(['sram', f'--proba-poison={bad}'])
+
+
+def test_deferred_damage_in_report():
+    request = dict(elements=['air'], coups_arme=False)
+    with_deferred = build(BuildRequest('sram', **request), parallel=False)['builds'][0]
+    without = build(BuildRequest('sram', differes=False, **request), parallel=False)['builds'][0]
+    assert with_deferred['degats_par_tour'] > without['degats_par_tour']
+    assert with_deferred['degats_par_tour'] >= with_deferred['degats_differes'] > 0
+    assert without['degats_differes'] == 0 and not any(s['differe'] for s in without['sorts'])

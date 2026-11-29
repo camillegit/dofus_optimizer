@@ -69,6 +69,21 @@ class BuildRequest:
     arme: str = None            # weapon forced in the stuff (name or id)
 
 
+def check_probability(value):
+    """Probability between 0 and 1, ValueError otherwise (NaN included)."""
+    value = float(value)
+    if not 0 <= value <= 1:
+        raise ValueError("une probabilité doit être comprise entre 0 et 1")
+    return value
+
+
+def probability(text):
+    try:
+        return check_probability(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("une probabilité doit être comprise entre 0 et 1")
+
+
 def to_python(value):
     if hasattr(value, 'item'):
         return value.item()
@@ -124,6 +139,8 @@ def describe(model, best, spells, request, element, rank):
         'degats_par_cible': {k: round(v, 1) for k, v in best.per_target.items()},
         'degats_arme': round(sum(best.rotation.get(s.id, 0) * spell_damage(s, best.stats)['esperance']
                                  for s in hits), 1),
+        'degats_differes': round(sum(best.rotation.get(s.id, 0) * spell_damage(s, best.stats, kinds=('poison', 'glyphe'))['esperance']
+                                     for s in best.spells), 1),
         'items': items,
         'panoplies': [{'nom': model.bonuses.at[s, 'nom'], 'pieces': k} for s, k in result.bonuses],
         'points': {characteristics.display_name(c): v for c, v in result.points.items() if v},
@@ -222,6 +239,8 @@ def print_build(b):
     print("Stats : " + ", ".join(f"{k} {v:g}" for k, v in b['stats'].items()))
     if b['degats_arme']:
         print(f"dont arme : {b['degats_arme']:.0f} dégâts par tour")
+    if b['degats_differes']:
+        print(f"dont poisons et glyphes : {b['degats_differes']:.0f} dégâts attendus")
     print("Sorts et arme (dégâts par lancer, normal / critique, espérance) :")
     for s in b['sorts']:
         casts = f"x{s['lancers']}" if s['lancers'] else "  "
@@ -253,6 +272,11 @@ def parse_args(argv=None):
     parser.add_argument('--budget', type=float, help='Budget maximal en kamas (nécessite --prix)')
     parser.add_argument('--sans-arme', action='store_true',
                         help="Ne pas compter les coups de l'arme (elle n'est choisie que pour ses stats)")
+    parser.add_argument('--sans-differes', action='store_true', help='Ne pas compter les poisons et les glyphes')
+    parser.add_argument('--proba-poison', type=probability, default=0.9,
+                        help="Probabilité qu'un poison touche encore au tour suivant (0 à 1, défaut 0.9)")
+    parser.add_argument('--proba-glyphe', type=probability, default=0.5,
+                        help="Probabilité qu'un glyphe touche encore au tour suivant (0 à 1, défaut 0.5)")
     parser.add_argument('--arme', help="Arme imposée, nom ou id (ex. 'Arc Volkorne')")
     parser.add_argument('--json', action='store_true', help='Sortie JSON')
     args = parser.parse_args(argv)
@@ -271,7 +295,8 @@ def parse_args(argv=None):
         exos=args.exo, max_exos=args.max_exo, parchemins=args.parchemins, points=not args.sans_points,
         profil=args.profil, cible=args.cible, top=args.top, diversite=args.diversite,
         no_dofus=args.no_dofus, no_pet=args.no_pet, prix=args.prix, possede=args.possede, budget=args.budget,
-        coups_arme=not args.sans_arme, arme=args.arme,
+        coups_arme=not args.sans_arme, arme=args.arme, differes=not args.sans_differes,
+        proba_poison=args.proba_poison, proba_glyphe=args.proba_glyphe,
     ), args.json
 
 

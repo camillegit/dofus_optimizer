@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import classes
-from .build import PROFILES, TARGETS, BuildRequest, build
+from .build import PROFILES, TARGETS, BuildRequest, build, check_probability
 from .config import WEAPON_TYPES
 from .damage import ELEMENTS
 from .optimizer import load_data
@@ -18,6 +18,7 @@ REQUEST_FIELDS = {
     'classe': str, 'niveau': int, 'pa': int, 'pm': int, 'elements': list, 'exos': list, 'max_exos': int,
     'parchemins': int, 'points': bool, 'profil': str, 'cible': str, 'top': int, 'diversite': int,
     'no_dofus': bool, 'no_pet': bool, 'coups_arme': bool, 'arme': str,
+    'differes': bool, 'proba_poison': check_probability, 'proba_glyphe': check_probability,
 }
 
 

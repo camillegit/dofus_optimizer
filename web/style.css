@@ -588,3 +588,12 @@ input:focus-visible { outline: 2px solid var(--amber-deep); outline-offset: 1px;
   .slot.dofus { width: 44px; height: 44px; }
   .spell { width: 74px; }
 }
+
+.advanced { display: flex; flex-direction: column; }
+.advanced summary { cursor: pointer; font-weight: 700; color: #7a3f0b; list-style: none; }
+.advanced summary::-webkit-details-marker { display: none; }
+.advanced .gear { font-size: 18px; display: inline-block; transition: transform .2s; }
+.advanced[open] .gear { transform: rotate(60deg); }
+.advanced > :not(summary) { margin-top: 8px; }
+.advanced .reset { padding: 4px 10px; border: 1px solid #8f7246; border-radius: 4px; background: #f6ecd2; color: var(--ink-soft); cursor: pointer; }
+.advanced .note { display: block; }

@@ -94,6 +94,17 @@
         <datalist id="armes"></datalist>
       </fieldset>
 
+      <details class="advanced">
+        <summary><span class="gear" aria-hidden="true">⚙</span> Réglages avancés</summary>
+        <label class="check"><input type="checkbox" name="differes" checked><span>Poisons et glyphes</span></label>
+        <small class="note">La première touche est certaine. Probabilité de toucher encore au tour suivant (0 à 1) :</small>
+        <div class="field-row">
+          <label class="field"><span>Poison</span><input type="number" name="proba_poison" min="0" max="1" step="0.05" value="0.9" required></label>
+          <label class="field"><span>Glyphe</span><input type="number" name="proba_glyphe" min="0" max="1" step="0.05" value="0.5" required></label>
+        </div>
+        <button type="button" class="reset" id="reset-advanced">Valeurs par défaut</button>
+      </details>
+
       <button type="submit" class="forge-button" id="forge">Forger le build</button>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </form>
@@ -159,7 +170,7 @@
 
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
 
-  <footer class="credits">Données : DofusDB. Formules de dégâts au jet moyen ; effets différés non comptés.</footer>
+  <footer class="credits">Données : DofusDB. Dégâts moyens d'un tour ; pièges, relances et bonus entre sorts non comptés.</footer>
   <script src="app.js"></script>
 </body>
 </html>

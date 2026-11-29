@@ -92,6 +92,9 @@ function readForm() {
     no_dofus: data.has('no_dofus'),
     no_pet: data.has('no_pet'),
     coups_arme: data.has('coups_arme'),
+    differes: data.has('differes'),
+    proba_poison: Number(data.get('proba_poison')),
+    proba_glyphe: Number(data.get('proba_glyphe')),
     arme: (data.get('arme') || '').trim() || null,
   };
 }
@@ -214,6 +217,9 @@ function renderSheet(build) {
   if (build.degats_arme) {
     extras.push(el('p', {}, el('strong', {}, 'Arme : '), `${fmt(build.degats_arme)} dégâts par tour`));
   }
+  if (build.degats_differes) {
+    extras.push(el('p', {}, el('strong', {}, 'Poisons et glyphes : '), `${fmt(build.degats_differes)} dégâts attendus`));
+  }
   const targets = Object.entries(build.degats_par_cible);
   if (targets.length > 1) {
     extras.push(el('p', {}, el('strong', {}, 'Par cible : '), targets.map(([k, v]) => `${k} ${fmt(v)}`).join(' · ')));
@@ -253,6 +259,7 @@ function spellTooltip(s) {
     el('div', { class: 'sub' }, `${s.arme ? 'Arme · ' : ''}${s.pa} PA · ${s.elements.map((e) => ELEMENT_NAMES[e]).join(', ')}`),
     el('div', { class: 'line' }, 'Normal', el('b', {}, `${fmt(s.normal[0])} – ${fmt(s.normal[1])}`)),
     el('div', { class: 'line crit' }, `Critique (${s.chance_critique} %)`, el('b', {}, `${fmt(s.critique[0])} – ${fmt(s.critique[1])}`)),
+    s.differe.length ? el('div', { class: 'line' }, `${s.differe.join(' et ')} : touches attendues`, el('b', {}, s.touches.toLocaleString('fr-FR', { maximumFractionDigits: 2 }))) : null,
     el('div', { class: 'line' }, 'Espérance par lancer', el('b', {}, fmt(s.esperance))),
     el('div', { class: 'line' }, 'Lancers dans la rotation', el('b', {}, String(s.lancers))),
   ];
@@ -284,6 +291,14 @@ async function loadWeapons() {
 document.querySelectorAll('.slot').forEach((slot) => { slot.dataset.label = SLOT_LABELS[slot.dataset.slot]; });
 document.querySelectorAll('.rune span').forEach((span) => { span.dataset.label = span.textContent; });
 $('#niveau').addEventListener('input', (e) => { $('#niveau-out').textContent = e.target.value; });
+$('#reset-advanced').addEventListener('click', () => {
+  document.querySelectorAll('.advanced input').forEach((input) => {
+    input.value = input.defaultValue;
+    input.checked = input.defaultChecked;
+  });
+});
+// A closed panel would hide the message of an invalid field
+$('.advanced').addEventListener('invalid', () => { $('.advanced').open = true; }, true);
 $('#settings').addEventListener('submit', forge);
 loadWeapons().catch(() => { /* field still accepts a typed name */ });
 loadClasses().catch(() => {

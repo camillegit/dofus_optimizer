@@ -241,13 +241,18 @@ def crit_chance(spell, stats):
     return min(1.0, max(0.0, (spell.crit + stats.get(CRIT, 0)) / 100))
 
 
-def spell_damage(spell, stats, target=None):
-    """Per cast: normal / critical (min, max) of one hit of every line, expected damage over all hits."""
+def spell_damage(spell, stats, target=None, kinds=None):
+    """Per cast: normal / critical (min, max) of one hit of every line, expected damage over all hits.
+
+    `kinds` limits the damage to some kinds of lines.
+    """
     mult = multiplier(spell, stats)
 
     def total(critical, pick, weighted=False):
         value = 0.0
         for line in spell.lines:
+            if kinds and line.kind not in kinds:
+                continue
             base = pick(line)
             raw = line_damage(base, line, stats, critical)
             value += after_target(raw * mult, line.element, target) * (line.hits if weighted else 1)
@@ -489,6 +494,8 @@ def spells_report(spells, stats, rotation, target=None):
             'critique': [math.floor(v) for v in d['critique']],
             'chance_critique': round(100 * d['chance_critique']),
             'esperance': round(d['esperance'], 1),
+            'differe': sorted({line.kind for line in spell.lines} - {'direct'}),
+            'touches': max((line.hits for line in spell.lines), default=1.0),
             'lancers': rotation.get(spell.id, 0),
         })
     return rows
