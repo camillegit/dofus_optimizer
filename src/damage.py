@@ -99,13 +99,18 @@ def hits_standard_enemy(mask):
 
 
 def damage_lines(effects):
-    """Immediate damage / life steal lines hitting an ordinary enemy: [(element, min, max)]."""
-    return [
-        (EFFECT_ELEMENT[e['effet']], e['min'], e['max'])
-        for e in effects
+    """Immediate damage / life steal lines hitting an ordinary enemy: [(element, min, max)].
+
+    Display-only lines describe conditional damage (pushed target, state...) next to the real line;
+    they are kept only when the spell has no other line.
+    """
+    lines = [
+        e for e in effects
         if e['effet'] in EFFECT_ELEMENT and e.get('declencheurs') == 'I' and not e.get('duree')
         and hits_standard_enemy(e.get('cibles'))
     ]
+    real = [e for e in lines if not e.get('affichage')] or lines
+    return [(EFFECT_ELEMENT[e['effet']], e['min'], e['max']) for e in real]
 
 
 def class_spells(breed, level):

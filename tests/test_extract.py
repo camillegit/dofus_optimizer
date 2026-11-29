@@ -100,3 +100,10 @@ def test_processed_poison_durations_and_glyph_lines():
 def test_lines_exclusive_on_target_life_are_not_added():
     spell = next(s for s in class_spells(4, 200) if s.name == 'Attaque Mortelle')
     assert [(line.low, line.high, line.crit_low, line.crit_high) for line in spell.lines] == [(43, 48, 52, 58)]
+
+
+def test_display_only_lines_are_not_added():
+    cra = {s.name: s for s in class_spells(9, 200)}
+    assert [(line.low, line.high) for line in cra['Flèche Tyrannique'].lines] == [(28, 32)]
+    steamer = {s.name: s for s in class_spells(15, 200)}
+    assert [(line.low, line.high) for line in steamer['Harmattan'].lines] == [(31, 35)]    # its only line

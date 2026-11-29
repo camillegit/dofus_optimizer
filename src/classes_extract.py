@@ -31,6 +31,11 @@ def parse_effect(effect, linked=None):
     }
     if effect.get('effectTriggerDuration'):
         parsed['duree_declenchement'] = effect['effectTriggerDuration']
+    if effect.get('forClientOnly'):
+        parsed['affichage'] = True           # only displayed, applied by the game under some condition
+    zone = effect.get('zoneDescr') or {}
+    if zone.get('shape') == 67 and zone.get('param2'):
+        parsed['zone_min'] = zone['param2']  # ring: the targeted cell is not hit
     if parsed['effet'] in MARK_EFFECTS:
         level = (linked or {}).get((low, high), {})
         parsed['effets_lies'] = [parse_effect(e) for e in level.get('effects', [])
