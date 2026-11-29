@@ -14,7 +14,7 @@ from pulp import lpSum
 
 from . import characteristics, classes, conditions, prices
 from .config import WEAPON_TYPES
-from .damage import DAMAGE_STATS, ELEMENTS, Target, class_spells, optimize_damage, spell_damage, spells_report
+from .damage import DAMAGE_STATS, ELEMENTS, Deferred, Target, class_spells, optimize_damage, spell_damage, spells_report
 from .prices import _normalize
 from .optimizer import (EQUIP_TYPES_MAP, PA, PM, PRIMARY_STATS, Options, base_stats_of, build_model,
                         compute_stats, load_data, set_bonus_count, violated_conditions)
@@ -63,6 +63,9 @@ class BuildRequest:
     possede: str = None         # file of owned items
     budget: float = None
     coups_arme: bool = True     # count the hits of the worn weapon in the rotation
+    differes: bool = True       # count poisons and glyphs
+    proba_poison: float = 0.9   # probability to hit again on the next turn
+    proba_glyphe: float = 0.5
     arme: str = None            # weapon forced in the stuff (name or id)
 
 
@@ -91,8 +94,8 @@ def resolve_weapon(value, items_df):
     return int(matches.iloc[0])
 
 
-def element_spells(breed, level):
-    spells = class_spells(breed, level)
+def element_spells(breed, level, deferred=None):
+    spells = class_spells(breed, level, deferred)
     groups = {}
     for spell in spells:
         groups.setdefault(spell.main_element, []).append(spell)
@@ -174,7 +177,8 @@ def build(request, parallel=True):
     breed = conditions.class_id(request.classe)
     if request.arme is not None:
         resolve_weapon(request.arme, load_data()[0])     # unknown weapon: fail before any solve
-    groups = element_spells(breed, request.niveau)
+    deferred = Deferred(request.proba_poison, request.proba_glyphe) if request.differes else None
+    groups = element_spells(breed, request.niveau, deferred)
     if request.elements:
         groups = {e: s for e, s in groups.items() if e in request.elements}
     multi = groups.pop('multi', None)

@@ -1,6 +1,6 @@
 import pytest
 
-from src.damage import (Line, Spell, Target, best_rotation, class_spells, gradient, optimize_damage,
+from src.damage import (Deferred, Line, Spell, Target, best_rotation, class_spells, gradient, optimize_damage,
                         rotation_damage, spell_damage, weapon_attack)
 from src.optimizer import Options, build_model, load_data
 from tests.helpers import make_items, make_panos
@@ -190,3 +190,43 @@ def test_weapon_gains_reuse_spell_knapsack():
     # 7 PA: spells alone 2 x 10 = 20, one hit + one spell 30 + 10 = 40, two hits need 8 PA
     assert weapon_gains([s], {500: hit}, {}, 7) == {500: pytest.approx(20)}
     assert weapon_gains([s], {500: hit}, {}, 2) == {}
+
+
+def deferred_spells(breed, deferred=Deferred()):
+    return {s.name: s for s in class_spells(breed, 200, deferred)}
+
+
+def test_deferred_expected_hits():
+    assert Deferred().hits('poison', 1) == 1
+    assert Deferred().hits('poison', 3) == pytest.approx(1 + 0.9 + 0.81)
+    assert Deferred(glyphe=0.25).hits('glyphe', 2) == pytest.approx(1.25)
+    assert Deferred(poison=0).hits('poison', 3) == 1
+
+
+def test_deferred_damage_by_hand():
+    s = spell(crit=10, lines=[Line('terre', 10, 20, 15, 25, 1.9, 'poison')])
+    d = spell_damage(s, {FORCE: 100, DO: 5, DOCRI: 10, CRIT: 40})
+    assert d['normal'] == (25, 45)                    # one hit
+    assert d['esperance'] == pytest.approx(1.9 * (0.5 * 35 + 0.5 * 55))
+
+
+def test_poison_and_glyph_lines_of_class_spells():
+    assert 'Arsenic' not in {s.name for s in class_spells(4, 200)}
+    arsenic, = deferred_spells(4)['Arsenic'].lines
+    assert (arsenic.low, arsenic.high, arsenic.crit_low, arsenic.crit_high) == (16, 18, 19, 22)
+    assert arsenic.kind == 'poison' and arsenic.hits == pytest.approx(1.9)
+    glyph, = deferred_spells(1)['Vallée'].lines
+    assert (glyph.element, glyph.low, glyph.high, glyph.kind, glyph.hits) == ('eau', 28, 32, 'glyphe', 1.5)
+
+
+def test_conditional_deferred_lines_are_left_out():
+    assert len(deferred_spells(4)['Épidémie'].lines) == 1                              # spread around the target
+    assert [line.kind for line in deferred_spells(8)['Sentence'].lines] == ['direct']  # ring around the target
+    assert 'Chardons Ardents' not in deferred_spells(10)                               # per MP used
+    assert [line.kind for line in deferred_spells(16)['Extinction'].lines if line.kind != 'direct'] == []  # portal
+    assert len(deferred_spells(18)['Vertèbre'].lines) == 1                              # two versions of one poison
+
+
+def test_one_elemental_glyph_per_turn():
+    spells = [s for s in deferred_spells(1).values() if s.name in ('Prairie', 'Vallée', 'Terre Battue', 'Pâturage')]
+    assert len(spells) == 4 and len(best_rotation(spells, {}, 12)) == 1

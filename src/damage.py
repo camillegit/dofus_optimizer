@@ -53,6 +53,8 @@ class Line:
     high: int
     crit_low: int
     crit_high: int
+    hits: float = 1.0         # expected number of hits per cast (deferred effects)
+    kind: str = 'direct'      # direct, poison or glyphe
 
 
 @dataclass
@@ -76,9 +78,26 @@ class Spell:
     def main_element(self):
         weight = {}
         for line in self.lines:
-            weight[line.element] = weight.get(line.element, 0) + line.low + line.high
+            weight[line.element] = weight.get(line.element, 0) + (line.low + line.high) * line.hits
         return max(weight, key=weight.get)
 
+
+@dataclass
+class Deferred:
+    """Probability that a deferred effect still hits from one turn to the next (first hit certain)."""
+    poison: float = 0.9
+    glyphe: float = 0.5
+
+    def hits(self, kind, duration):
+        keep = getattr(self, kind)
+        return sum(keep ** turn for turn in range(max(1, duration or 1)))
+
+
+POISON_TRIGGERS = {'TB', 'TE'}          # start / end of the target's turn
+GLYPHS = {401, 402}
+PER_MP_POISONS = {13517}                # Chardons Ardents: damage depends on the MP used by the target
+# Elemental glyphs of the Féca: a single one per turn
+EXCLUSIVE_SPELLS = {sid: -1 for sid in (12992, 12990, 12987, 12985, 13013, 13023, 13021, 13025)}
 
 # Target mask letters of a standard enemy (player or monster); J/j are summons, a/c allies and caster
 ENEMY_TARGETS = {'A', 'L', 'M', 'D', 'H'}
@@ -113,18 +132,49 @@ def damage_lines(effects):
     return [(EFFECT_ELEMENT[e['effet']], e['min'], e['max']) for e in real]
 
 
-def class_spells(breed, level):
-    """Damage spells of a class available at a character level."""
+def deferred_lines(effects, deferred):
+    """Poison and glyph lines hitting an ordinary enemy: [(element, min, max, hits, kind)].
+
+    A ring around a target already hit by the spell misses that target. Portal-only poisons
+    (mask R) are left out, identical poison lines are alternatives.
+    """
+    damaging = [e for e in effects if e['effet'] in EFFECT_ELEMENT and hits_standard_enemy(e.get('cibles'))]
+    hits_center = any(not e.get('zone_min') for e in damaging)
+    lines = []
+    for e in damaging:
+        if (e.get('declencheurs') not in POISON_TRIGGERS or 'R' in e['cibles'].split(',')
+                or (e.get('zone_min') and hits_center)):
+            continue
+        line = (EFFECT_ELEMENT[e['effet']], e['min'], e['max'],
+                deferred.hits('poison', e.get('duree_declenchement')), 'poison')
+        if line not in lines:
+            lines.append(line)
+    for e in effects:
+        if e['effet'] in GLYPHS and hits_standard_enemy(e.get('cibles')):
+            hits = deferred.hits('glyphe', e.get('duree'))
+            lines += [(*line, hits, 'glyphe') for line in damage_lines(e.get('effets_lies', []))]
+    return lines
+
+
+def class_spells(breed, level, deferred=None):
+    """Damage spells of a class available at a character level, with `deferred` effects if given."""
+
+    def lines_of(effects, spell_id):
+        lines = [(*line, 1.0, 'direct') for line in damage_lines(effects)]
+        if deferred and spell_id not in PER_MP_POISONS:
+            lines += deferred_lines(effects, deferred)
+        return lines
+
     spells = []
     for spell in classes.get_class(breed)['sorts']:
         lv = classes.spell_level(spell, level)
         if lv is None:
             continue
-        normal = damage_lines(lv['effets'])
+        normal = lines_of(lv['effets'], spell['id'])
         if not normal:
             continue
-        critical = damage_lines(lv['effets_critiques']) or normal
-        if len(critical) != len(normal):
+        critical = lines_of(lv['effets_critiques'], spell['id'])
+        if [line[3:] for line in critical] != [line[3:] for line in normal]:
             critical = normal
         limits = [n for n in (lv['lancers_par_tour'], lv['lancers_par_cible']) if n]
         if lv.get('intervalle'):
@@ -132,8 +182,9 @@ def class_spells(breed, level):
         spells.append(Spell(
             id=spell['id'], name=spell['nom'], img=spell.get('img'), pa=lv['pa'], crit=lv['crit'],
             max_casts=min(limits) if limits else None, melee=(lv['po_max'] or 0) <= 1,
-            lines=[Line(el, lo, hi, clo, chi) for (el, lo, hi), (_, clo, chi) in zip(normal, critical)],
-            variant=spell.get('variante'),
+            lines=[Line(el, lo, hi, crit[1], crit[2], hits, kind)
+                   for (el, lo, hi, hits, kind), crit in zip(normal, critical)],
+            variant=EXCLUSIVE_SPELLS.get(spell['id'], spell.get('variante')),
         ))
     return spells
 
@@ -191,21 +242,23 @@ def crit_chance(spell, stats):
 
 
 def spell_damage(spell, stats, target=None):
-    """Per cast: normal / critical (min, max) and expected damage."""
+    """Per cast: normal / critical (min, max) of one hit of every line, expected damage over all hits."""
     mult = multiplier(spell, stats)
 
-    def total(critical, pick):
+    def total(critical, pick, weighted=False):
         value = 0.0
         for line in spell.lines:
             base = pick(line)
             raw = line_damage(base, line, stats, critical)
-            value += after_target(raw * mult, line.element, target)
+            value += after_target(raw * mult, line.element, target) * (line.hits if weighted else 1)
         return value
 
     normal = (total(False, lambda l: l.low), total(False, lambda l: l.high))
     crit = (total(True, lambda l: l.crit_low), total(True, lambda l: l.crit_high))
     p = crit_chance(spell, stats)
-    expected = (1 - p) * sum(normal) / 2 + p * sum(crit) / 2
+    mean_normal = (total(False, lambda l: l.low, True) + total(False, lambda l: l.high, True)) / 2
+    mean_crit = (total(True, lambda l: l.crit_low, True) + total(True, lambda l: l.crit_high, True)) / 2
+    expected = (1 - p) * mean_normal + p * mean_crit
     return {'normal': normal, 'critique': crit, 'chance_critique': p, 'esperance': expected}
 
 
